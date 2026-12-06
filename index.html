@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Flash Reader">
+<meta name="theme-color" content="#111111">
+<title>Flash Reader</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: quiet, focused, a tool that gets out of the way.
+   IDEA: a camera viewfinder / reading reticle that holds one word dead centre.
+   PICTURE: the black reader stage with its reticle and red focus letter.
+   COLOUR and TYPE: ink black stage, white page, one sharp red; Atkinson Hyperlegible throughout.
+   LAYOUT: one phone-width column: stage, scrubber, transport, speed, then your text. */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0b0b0c);--ink:light-dark(#141414,#efefef);--mute:light-dark(#6b6b6b,#9a9a9a);--line:light-dark(#e4e4e4,#262628);--soft:light-dark(#f2f2f2,#18181a);--red:light-dark(#d9231b,#ff4a3d);--stage:#0e0e0f}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Atkinson Hyperlegible",system-ui,sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent}
+.wrap{max-width:760px;margin:0 auto;padding:16px max(4vw,14px) 48px}
+button,input,textarea,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+.fade{transition:opacity .35s}
+body.playing .fade{opacity:.12}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<style>
+header{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin:4px 2px 14px;flex-wrap:wrap}
+h1{font-size:32px;line-height:1.05;margin:0;letter-spacing:-.01em}
+h1 b{color:var(--red)}
+.meta{color:var(--mute);font-size:14px;white-space:nowrap}
+</style>
+<header class="fade">
+  <h1>Flash<b>.</b>Reader</h1>
+  <span class="meta" id="meta">0 words</span>
+</header>
+
+<style>
+.stage{position:relative;background:var(--stage);color:#f5f5f5;border-radius:22px;height:clamp(210px,42vh,340px);display:flex;flex-direction:column;justify-content:center;cursor:pointer;user-select:none;-webkit-user-select:none;overflow:hidden;box-shadow:0 18px 40px -22px rgba(0,0,0,.55)}
+.ret{position:absolute;left:7%;right:7%;height:0;border-top:2px solid #3a3a3d}
+.ret.t{top:calc(50% - .95em)}.ret.b{top:calc(50% + .95em)}
+.ret::after{content:"";position:absolute;left:50%;width:2px;height:14px;background:#3a3a3d;transform:translateX(-1px)}
+.ret.t::after{top:-14px}.ret.b::after{top:-2px}
+.word{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:baseline;font-weight:700;white-space:nowrap;line-height:1;padding:0 4%}
+.word span{overflow:visible}
+#wl{text-align:right}#wp{color:#ff4a3d}#wr{text-align:left}
+.hint{position:absolute;bottom:14px;left:0;right:0;text-align:center;font-size:13px;color:#8d8d92}
+.badge{position:absolute;top:12px;right:14px;font-size:13px;color:#8d8d92;white-space:nowrap}
+</style>
+<div class="stage" id="stage" role="button" tabindex="0" aria-label="Play or pause">
+  <div class="badge" id="badge">300 wpm</div>
+  <div class="ret t"></div><div class="ret b"></div>
+  <div class="word" id="word"><span id="wl"></span><span id="wp"></span><span id="wr"></span></div>
+  <div class="hint" id="hint">Tap to start</div>
+</div>
+
+<style>
+.ctx{margin:12px 2px 0;font-size:16px;line-height:1.7;color:var(--mute);min-height:3.4em}
+.ctx span{cursor:pointer;border-radius:4px;padding:1px 1px}
+.ctx span:hover{color:var(--ink)}
+.ctx .cur{background:var(--red);color:#fff;padding:1px 4px}
+body.playing .ctx{visibility:hidden}
+.scrub{display:flex;align-items:center;gap:12px;margin-top:10px}
+.scrub small{color:var(--mute);font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:44px;background:transparent;margin:0}
+input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:6px;background:var(--line)}
+input[type=range]::-moz-range-track{height:6px;border-radius:6px;background:var(--line)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24px;border-radius:50%;background:var(--red);margin-top:-9px;border:3px solid var(--bg)}
+input[type=range]::-moz-range-thumb{width:20px;height:20px;border-radius:50%;background:var(--red);border:3px solid var(--bg)}
+</style>
+<p class="ctx" id="ctx" aria-live="polite"></p>
+<div class="scrub">
+  <small id="pos">0 / 0</small>
+  <input type="range" id="prog" min="0" max="0" value="0" aria-label="Position in text">
+  <small id="left">0:00 left</small>
+</div>
+
+<style>
+.transport{display:flex;justify-content:center;align-items:center;gap:clamp(10px,4vw,26px);margin:8px 0 22px}
+.ib{width:52px;height:52px;border-radius:50%;border:1px solid var(--line);background:var(--soft);display:grid;place-items:center}
+.ib svg{width:22px;height:22px;fill:currentColor}
+.play{width:76px;height:76px;border:0;background:var(--red);color:#fff;box-shadow:0 10px 24px -10px var(--red)}
+.play svg{width:30px;height:30px}
+</style>
+<div class="transport">
+  <button class="ib" id="restart" aria-label="Back to start"><svg viewBox="0 0 24 24"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg></button>
+  <button class="ib" id="back" aria-label="Previous sentence"><svg viewBox="0 0 24 24"><path d="M11 6v12l-8.5-6zM21 6v12l-8.5-6z"/></svg></button>
+  <button class="ib play" id="play" aria-label="Play"><svg viewBox="0 0 24 24" id="pico"><path d="M7 4.5v15L20 12z"/></svg></button>
+  <button class="ib" id="fwd" aria-label="Next sentence"><svg viewBox="0 0 24 24"><path d="M13 6v12l8.5-6zM3 6v12l8.5-6z"/></svg></button>
+</div>
+
+<style>
+.card{border:1px solid var(--line);border-radius:18px;padding:18px;margin-bottom:16px}
+.card h2{font-size:17px;margin:0 0 10px}
+.speed{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:14px;align-items:center}
+.big{font-size:clamp(36px,9vw,48px);font-weight:700;line-height:1;font-variant-numeric:tabular-nums;white-space:nowrap}
+.big small{font-size:15px;color:var(--mute);font-weight:400;margin-left:4px}
+.step{width:44px;height:44px;border-radius:12px;border:1px solid var(--line);background:var(--soft);font-size:22px;line-height:1}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.chip{min-height:40px;padding:0 14px;border-radius:20px;border:1px solid var(--line);background:transparent;font-size:15px}
+.chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.row{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:10px 0;border-top:1px solid var(--line);flex-wrap:wrap}
+.row:first-of-type{border-top:0}
+.row label{font-size:16px}
+.seg{display:flex;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.seg button{min-width:48px;height:44px;border:0;background:transparent;font-size:16px}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.sw{position:relative;width:54px;height:32px;flex:none}
+.sw input{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer}
+.sw span{position:absolute;inset:0;border-radius:16px;background:var(--line);transition:background .2s;pointer-events:none}
+.sw span::after{content:"";position:absolute;top:3px;left:3px;width:26px;height:26px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.3);transition:transform .2s}
+.sw input:checked+span{background:var(--red)}
+.sw input:checked+span::after{transform:translateX(22px)}
+.sw input:focus-visible+span{outline:3px solid var(--red);outline-offset:2px}
+.row input[type=range]{width:min(220px,100%)}
+</style>
+<section class="card fade">
+  <h2>Speed</h2>
+  <div class="speed">
+    <button class="step" id="minus" aria-label="Slower">−</button>
+    <div style="text-align:center"><span class="big" id="wpmv">300</span><span class="big"><small>words / min</small></span></div>
+    <button class="step" id="plus" aria-label="Faster">+</button>
+  </div>
+  <input type="range" id="wpm" min="100" max="1000" step="25" value="300" aria-label="Words per minute">
+  <div class="chips" id="presets"></div>
+</section>
+
+<section class="card fade">
+  <div class="row"><label>Words per flash</label><div class="seg" id="chunk"><button data-v="1">1</button><button data-v="2">2</button><button data-v="3">3</button></div></div>
+  <div class="row"><label for="pp">Pause longer at commas and full stops</label><span class="sw"><input type="checkbox" id="pp"><span></span></span></div>
+  <div class="row"><label for="size">Word size</label><input type="range" id="size" min="28" max="72" step="2" value="44"></div>
+</section>
+
+<style>
+textarea{width:100%;min-height:200px;resize:vertical;border:1px solid var(--line);border-radius:14px;background:var(--soft);padding:14px;font-size:16px;line-height:1.5}
+.acts{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}
+.btn{min-height:46px;padding:0 18px;border-radius:12px;border:1px solid var(--line);background:var(--soft);font-size:16px;display:inline-flex;align-items:center;cursor:pointer}
+.btn.pri{background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:700}
+.note{color:var(--mute);font-size:14px;margin:10px 0 0}
+.keys{color:var(--mute);font-size:14px;margin:4px 2px 0}
+</style>
+<section class="card fade">
+  <h2>Your text</h2>
+  <textarea id="txt" placeholder="Paste an article, a chapter, anything…"></textarea>
+  <div class="acts">
+    <button class="btn pri" id="load">Read this</button>
+    <label class="btn" for="file">Open .txt file</label>
+    <input type="file" id="file" accept=".txt,.md,text/plain" hidden>
+    <button class="btn" id="clear">Clear</button>
+  </div>
+  <p class="note" id="sampleNote">Sample text loaded so you can try it right away.</p>
+</section>
+<p class="keys fade">Keyboard: Space play/pause · ← → previous / next sentence · ↑ ↓ speed. Your text, place and settings are remembered on this device.</p>
+</div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const store={get(k,d){try{const v=localStorage.getItem('fr.'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem('fr.'+k,JSON.stringify(v))}catch(e){}}};
+const SAMPLE=`Rapid serial visual presentation shows you one word at a time, always in the same spot. Your eyes stop jumping across the line, so more of your attention goes to the meaning.
+
+The red letter marks the point where your eye naturally lands on a word. Keep your gaze on it and let the words come to you.
+
+Start around 300 words per minute. Once that feels easy, nudge the speed up by 25 or 50. Most people can comfortably reach 400 to 500 after a few sessions. If you lose the thread, tap to pause: the sentence around the current word appears below, and you can tap any word in it to jump there.
+
+Paste your own text below and press Read this.`;
+
+let words=[],i=0,playing=false,timer=null,ramp=0;
+let wpm=store.get('wpm',300),chunk=store.get('chunk',1),pp=store.get('pp',true),size=store.get('size',44);
+
+function parse(t){const out=[];t.replace(/\r/g,'').split(/\n\s*\n/).forEach(p=>{const ws=p.trim().split(/\s+/).filter(Boolean);ws.forEach((w,k)=>out.push({w,para:k===ws.length-1}))});return out}
+function pivot(s){const core=s.replace(/[^\p{L}\p{N}]/gu,'').length;const n=core<=1?0:core<=5?1:core<=9?2:core<=13?3:4;let lead=s.search(/[\p{L}\p{N}]/u);if(lead<0)lead=0;return Math.min(lead+n,s.length-1)}
+const ends=w=>/[.!?…]["'”’)\]]*$/.test(w);
+
+function cur(){return words.slice(i,i+chunk)}
+function render(){
+  const g=cur(),wl=$('wl'),wp=$('wp'),wr=$('wr'),box=$('word');
+  box.style.fontSize=size+'px';
+  if(!g.length){wl.textContent='';wp.textContent='';wr.textContent='';return}
+  const s=g.map(x=>x.w).join(' ');
+  const p=chunk>1?Math.floor((s.length-1)/2):pivot(s);
+  wl.textContent=s.slice(0,p);wp.textContent=s[p]||'';wr.textContent=s.slice(p+1);
+  const col=wl.clientWidth,need=Math.max(wl.scrollWidth,wr.scrollWidth);
+  if(col&&need>col)box.style.fontSize=Math.max(14,Math.floor(size*col/need*.96))+'px';
+  updateUI();
+}
+function delay(){
+  const g=cur(),last=g[g.length-1];if(!last)return 0;
+  let m=g.length;
+  g.forEach(x=>{const L=x.w.length;if(L>8)m+=(L-8)*.04});
+  if(pp){if(last.para)m+=1.6;else if(ends(last.w))m+=1.2;else if(/[,;:—–]["'”’)\]]*$/.test(last.w))m+=.5}
+  if(ramp>0){m*=1+ramp*.12;ramp--}
+  return 60000/wpm*m;
+}
+function step(){
+  if(i>=words.length){i=words.length;stop();$('hint').textContent='Finished — tap to read again';$('hint').style.display='';return}
+  render();
+  timer=setTimeout(()=>{i+=chunk;step()},delay());
+}
+function play(){
+  if(!words.length)return;
+  if(i>=words.length)i=0;
+  playing=true;ramp=5;document.body.classList.add('playing');
+  $('hint').style.display='none';
+  $('pico').innerHTML='<path d="M6 4h4.5v16H6zM13.5 4H18v16h-4.5z"/>';$('play').setAttribute('aria-label','Pause');
+  step();
+}
+function stop(){
+  playing=false;clearTimeout(timer);document.body.classList.remove('playing');
+  $('pico').innerHTML='<path d="M7 4.5v15L20 12z"/>';$('play').setAttribute('aria-label','Play');
+  if(i<words.length){$('hint').textContent='Paused — tap to continue';$('hint').style.display=''}
+  store.set('pos',i);renderCtx();updateUI();
+}
+const toggle=()=>playing?stop():play();
+function jump(n){i=Math.max(0,Math.min(n,Math.max(0,words.length-1)));if(playing){clearTimeout(timer);step()}else{render();renderCtx();store.set('pos',i)}}
+
+function sentStart(k){while(k>0&&!ends(words[k-1].w)&&!words[k-1].para)k--;return k}
+function prevSentence(){let s=sentStart(Math.min(i,words.length-1));if(i-s<2&&s>0)s=sentStart(s-1);jump(s)}
+function nextSentence(){let k=i;while(k<words.length-1&&!ends(words[k].w)&&!words[k].para)k++;jump(k+1)}
+
+function renderCtx(){
+  const c=$('ctx');c.textContent='';if(!words.length||playing)return;
+  const a=Math.max(0,i-14),b=Math.min(words.length,i+16);
+  if(a>0)c.append('… ');
+  for(let k=a;k<b;k++){const sp=document.createElement('span');sp.textContent=words[k].w;sp.dataset.i=k;if(k>=i&&k<i+chunk)sp.className='cur';c.append(sp,' ')}
+  if(b<words.length)c.append('…');
+}
+function fmt(ms){const s=Math.round(ms/1000);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')}
+function updateUI(){
+  const n=words.length,at=Math.min(i,n);
+  $('prog').max=Math.max(0,n-1);$('prog').value=Math.min(at,Math.max(0,n-1));
+  $('pos').textContent=at.toLocaleString()+' / '+n.toLocaleString();
+  $('left').textContent=fmt((n-at)/wpm*60000)+' left';
+  $('meta').textContent=n.toLocaleString()+' words · '+fmt(n/wpm*60000)+' at '+wpm;
+  $('badge').textContent=wpm+' wpm';
+}
+function setWpm(v){wpm=Math.max(100,Math.min(1000,Math.round(v/25)*25));$('wpm').value=wpm;$('wpmv').textContent=wpm;store.set('wpm',wpm);
+  document.querySelectorAll('#presets .chip').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.v===wpm));updateUI()}
+function setChunk(v){chunk=v;store.set('chunk',v);document.querySelectorAll('#chunk button').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.v===v));render();renderCtx()}
+function loadText(t,keepPos){
+  stop();words=parse(t);i=keepPos?Math.min(store.get('pos',0),Math.max(0,words.length-1)):0;
+  store.set('pos',i);
+  $('hint').textContent=words.length?(i>0?'Tap to continue where you left off':'Tap to start'):'Paste some text below to begin';$('hint').style.display='';
+  render();renderCtx();updateUI();
+}
+
+$('presets').innerHTML=[250,350,500,700].map(v=>`<button class="chip" data-v="${v}">${v}</button>`).join('');
+$('presets').addEventListener('click',e=>{const b=e.target.closest('.chip');if(b)setWpm(+b.dataset.v)});
+$('chunk').addEventListener('click',e=>{const b=e.target.closest('button');if(b)setChunk(+b.dataset.v)});
+$('wpm').addEventListener('input',e=>setWpm(+e.target.value));
+$('minus').onclick=()=>setWpm(wpm-25);$('plus').onclick=()=>setWpm(wpm+25);
+$('pp').checked=pp;$('pp').onchange=e=>{pp=e.target.checked;store.set('pp',pp)};
+$('size').value=size;$('size').addEventListener('input',e=>{size=+e.target.value;store.set('size',size);render()});
+$('stage').onclick=toggle;
+$('stage').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();toggle()}};
+$('play').onclick=toggle;
+$('restart').onclick=()=>jump(0);
+$('back').onclick=prevSentence;$('fwd').onclick=nextSentence;
+$('prog').addEventListener('input',e=>jump(+e.target.value));
+$('ctx').addEventListener('click',e=>{const s=e.target.closest('span[data-i]');if(s)jump(+s.dataset.i)});
+$('load').onclick=()=>{const t=$('txt').value;store.set('text',t);$('sampleNote').hidden=true;loadText(t,false);$('stage').scrollIntoView({behavior:'smooth',block:'center'})};
+$('clear').onclick=()=>{$('txt').value='';store.set('text','');$('txt').focus()};
+$('txt').addEventListener('input',()=>store.set('draft',$('txt').value));
+$('file').onchange=e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{$('txt').value=r.result;store.set('text',r.result);$('sampleNote').hidden=true;loadText(r.result,false)};r.readAsText(f);e.target.value=''};
+document.addEventListener('keydown',e=>{
+  if(/^(TEXTAREA|INPUT|SELECT)$/.test(e.target.tagName)&&e.target.type!=='range')return;
+  if(e.key===' '){e.preventDefault();toggle()}
+  else if(e.key==='ArrowLeft'){e.preventDefault();prevSentence()}
+  else if(e.key==='ArrowRight'){e.preventDefault();nextSentence()}
+  else if(e.key==='ArrowUp'){e.preventDefault();setWpm(wpm+25)}
+  else if(e.key==='ArrowDown'){e.preventDefault();setWpm(wpm-25)}
+});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&playing)stop()});
+new ResizeObserver(()=>{if(!playing)render()}).observe($('stage'));
+
+const saved=store.get('text','');
+$('txt').value=store.get('draft',saved)||saved||SAMPLE;
+if(saved)$('sampleNote').hidden=true;
+setWpm(wpm);setChunk(chunk);
+loadText(saved||SAMPLE,!!saved);
+}
+</script>
+</body>
+</html>
