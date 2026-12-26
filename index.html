@@ -50,8 +50,8 @@ h1 b{color:var(--red)}
 
 <style>
 .stage{position:relative;background:var(--stage);color:#f5f5f5;border-radius:22px;height:clamp(210px,42vh,340px);display:flex;flex-direction:column;justify-content:center;cursor:pointer;user-select:none;-webkit-user-select:none;overflow:hidden;box-shadow:0 18px 40px -22px rgba(0,0,0,.55)}
-.ret{position:absolute;left:7%;right:7%;height:0;border-top:2px solid #3a3a3d}
-.ret.t{top:calc(50% - .95em)}.ret.b{top:calc(50% + .95em)}
+.ret{position:absolute;font-size:var(--word,44px);left:7%;right:7%;height:0;border-top:2px solid #3a3a3d}
+.ret.t{top:calc(50% - .8em)}.ret.b{top:calc(50% + .8em)}
 .ret::after{content:"";position:absolute;left:50%;width:2px;height:14px;background:#3a3a3d;transform:translateX(-1px)}
 .ret.t::after{top:-14px}.ret.b::after{top:-2px}
 .word{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:baseline;font-weight:700;white-space:nowrap;line-height:1;padding:0 4%}
@@ -74,7 +74,7 @@ h1 b{color:var(--red)}
 .ctx .cur{background:var(--red);color:#fff;padding:1px 4px}
 body.playing .ctx{visibility:hidden}
 .scrub{display:flex;align-items:center;gap:12px;margin-top:10px}
-.scrub small{color:var(--mute);font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.scrub small{flex:none;color:var(--mute);font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums}
 input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:44px;background:transparent;margin:0}
 input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:6px;background:var(--line)}
 input[type=range]::-moz-range-track{height:6px;border-radius:6px;background:var(--line)}
@@ -169,9 +169,31 @@ textarea{width:100%;min-height:200px;resize:vertical;border:1px solid var(--line
 .btn.pri{background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:700}
 .note{color:var(--mute);font-size:14px;margin:10px 0 0}
 .keys{color:var(--mute);font-size:14px;margin:4px 2px 0}
+.lib{list-style:none;margin:0;padding:0}
+.lib li{display:flex;align-items:center;gap:8px;border-top:1px solid var(--line)}
+.lib li:first-child{border-top:0}
+.open{flex:1;padding:12px 0;border:0;background:transparent;text-align:left;font-size:16px;line-height:1.35}
+.open b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.open small{color:var(--mute);font-size:14px}
+.open[aria-current=true] b{color:var(--red)}
+.bar{display:block;height:4px;margin-top:8px;border-radius:4px;background:var(--line);overflow:hidden}
+.bar i{display:block;height:100%;background:var(--red)}
+.del{flex:none;width:44px;height:44px;border:0;border-radius:12px;background:transparent;color:var(--mute);display:grid;place-items:center}
+.del svg{width:18px;height:18px;stroke:currentColor;stroke-width:2.2;stroke-linecap:round}
+.undo{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:10px;font-size:15px}
+.undo[hidden]{display:none}
+.undo span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.undo .btn{flex:none}
 </style>
 <section class="card fade">
-  <h2>Your text</h2>
+  <h2>Library</h2>
+  <ul class="lib" id="lib"></ul>
+  <p class="note" id="libEmpty" style="margin-top:0">Nothing saved yet, so a sample is loaded. Texts you add below are kept here, each with its own place.</p>
+  <div class="undo" id="undo" hidden><span id="undoMsg" role="status"></span><button class="btn" id="undoBtn">Undo</button></div>
+</section>
+
+<section class="card fade">
+  <h2>Add a text</h2>
   <textarea id="txt" placeholder="Paste an article, a chapter, anything…"></textarea>
   <div class="acts">
     <button class="btn pri" id="load">Read this</button>
@@ -179,15 +201,15 @@ textarea{width:100%;min-height:200px;resize:vertical;border:1px solid var(--line
     <input type="file" id="file" accept=".txt,.md,text/plain" hidden>
     <button class="btn" id="clear">Clear</button>
   </div>
-  <p class="note" id="sampleNote">Sample text loaded so you can try it right away.</p>
+  <p class="note" id="addMsg" role="status" hidden></p>
 </section>
-<p class="keys fade">Keyboard: Space play/pause · ← → previous / next sentence · ↑ ↓ speed. Your text, place and settings are remembered on this device.</p>
+<p class="keys fade">Keyboard: Space play/pause · ← → previous / next sentence · ↑ ↓ speed. Your library and settings are kept on this device only.</p>
 </div>
 
 <script>
 {
 const $=id=>document.getElementById(id);
-const store={get(k,d){try{const v=localStorage.getItem('fr.'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem('fr.'+k,JSON.stringify(v))}catch(e){}}};
+const store={get(k,d){try{const v=localStorage.getItem('fr.'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem('fr.'+k,JSON.stringify(v));return true}catch(e){return false}},del(k){try{localStorage.removeItem('fr.'+k)}catch(e){}}};
 const SAMPLE=`Rapid serial visual presentation shows you one word at a time, always in the same spot. Your eyes stop jumping across the line, so more of your attention goes to the meaning.
 
 The red letter marks the point where your eye naturally lands on a word. Keep your gaze on it and let the words come to you.
@@ -210,7 +232,7 @@ const ends=w=>/[.!?…]["'”’)\]]*$/.test(w);
 function cur(){return words.slice(i,i+chunk)}
 function render(){
   const g=cur(),wl=$('wl'),wp=$('wp'),wr=$('wr'),box=$('word');
-  box.style.fontSize=size+'px';
+  box.style.fontSize=size+'px';$('stage').style.setProperty('--word',size+'px');
   if(!g.length){wl.textContent='';wp.textContent='';wr.textContent='';return}
   const s=g.map(x=>x.w).join(' ');
   const p=chunk>1?Math.floor((s.length-1)/2):pivot(s);
@@ -309,10 +331,10 @@ function stop(){
   playing=false;clearTimeout(timer);hush();awake(false);document.body.classList.remove('playing');
   $('pico').innerHTML='<path d="M7 4.5v15L20 12z"/>';$('play').setAttribute('aria-label','Play');
   if(i<words.length){$('hint').textContent='Paused — tap to continue';$('hint').style.display=''}
-  store.set('pos',i);renderCtx();updateUI();
+  savePos();renderCtx();updateUI();
 }
 const toggle=()=>playing?stop():play();
-function jump(n){i=Math.max(0,Math.min(n,Math.max(0,words.length-1)));if(playing)go();else{render();renderCtx();store.set('pos',i)}}
+function jump(n){i=Math.max(0,Math.min(n,Math.max(0,words.length-1)));if(playing)go();else{render();renderCtx();savePos()}}
 
 function sentStart(k){while(k>0&&!ends(words[k-1].w)&&!words[k-1].para)k--;return k}
 function prevSentence(){let s=sentStart(Math.min(i,words.length-1));if(i-s<2&&s>0)s=sentStart(s-1);jump(s)}
@@ -337,11 +359,70 @@ function updateUI(){
 function setWpm(v){wpm=Math.max(100,Math.min(1000,Math.round(v/25)*25));$('wpm').value=wpm;$('wpmv').textContent=wpm;store.set('wpm',wpm);
   document.querySelectorAll('#presets .chip').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.v===wpm));updateUI()}
 function setChunk(v){chunk=v;store.set('chunk',v);document.querySelectorAll('#chunk button').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.v===v));render();renderCtx()}
-function loadText(t,keepPos){
-  stop();words=parse(t);i=keepPos?Math.min(store.get('pos',0),Math.max(0,words.length-1)):0;
-  store.set('pos',i);
-  $('hint').textContent=words.length?(i>0?'Tap to continue where you left off':'Tap to start'):'Paste some text below to begin';$('hint').style.display='';
+// Call stop() before changing openId and loading, or the old position is saved to the new text.
+function loadText(t,at){
+  words=parse(t);i=Math.max(0,Math.min(at||0,words.length));
+  $('hint').textContent=!words.length?'Add some text below to begin':i>=words.length?'Finished — tap to read again':i>0?'Tap to continue where you left off':'Tap to start';$('hint').style.display='';
   render();renderCtx();updateUI();
+}
+
+// Library: 'lib' is the index [{id,title,n,pos,at}], and each text has its own 't.<id>' key.
+// The index is re-read before every change so two open tabs don't overwrite each other.
+let openId=null,undone=null;
+const lib=()=>store.get('lib',[]);
+function editLib(fn){const l=lib(),r=fn(l);return store.set('lib',r||l)}
+function savePos(){if(openId){editLib(l=>{const x=l.find(x=>x.id===openId);if(x)x.pos=i});renderLib()}}
+function titleOf(t){
+  const line=(t.split(/\r?\n/).find(l=>l.trim())||'').trim().replace(/^#+\s*/,'').replace(/\s+/g,' ');
+  return line.length<=70?line:line.slice(0,70).replace(/\s+\S*$/,'')+'…';
+}
+function putText(item,t){
+  if(store.set('t.'+item.id,t)&&editLib(l=>[...l.filter(x=>x.id!==item.id),item]))return true;
+  store.del('t.'+item.id);return false;
+}
+function addText(t,title,pos=0){
+  const n=parse(t).length,same=lib().find(x=>x.n===n&&store.get('t.'+x.id)===t);
+  if(same)return same.id;
+  const item={id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),title:title||titleOf(t),n,pos,at:Date.now()};
+  if(!putText(item,t))return null;
+  if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
+  return item.id;
+}
+function openText(id){
+  stop();
+  const x=lib().find(x=>x.id===id);
+  openId=x?id:null;
+  if(x)editLib(l=>{l.find(y=>y.id===id).at=Date.now()});
+  loadText(x?store.get('t.'+id,''):SAMPLE,x?x.pos:0);renderLib();
+}
+const newest=()=>lib().sort((a,b)=>b.at-a.at)[0];
+function toStage(){if(document.activeElement)document.activeElement.blur();$('stage').scrollIntoView({behavior:'smooth',block:'center'})}
+function read(t,title){
+  if(!parse(t).length){addMsg('There’s no text to read yet.');$('txt').focus();return false}
+  const id=addText(t,title);
+  if(id){openText(id);addMsg('')}
+  else{stop();openId=null;loadText(t,0);renderLib();addMsg('Not saved: this device’s storage for the site is full. You can read it now, or delete something from your library and add it again.')}
+  toStage();return !!id;
+}
+function addMsg(m){$('addMsg').textContent=m;$('addMsg').hidden=!m}
+function removeText(id){
+  const x=lib().find(x=>x.id===id);if(!x)return;
+  const was=id===openId;if(was)stop();
+  undone={item:lib().find(x=>x.id===id),text:store.get('t.'+id,''),was};
+  editLib(l=>l.filter(x=>x.id!==id));store.del('t.'+id);
+  if(was){const n=newest();openText(n&&n.id)}else renderLib();
+  $('undoMsg').textContent='Deleted “'+x.title+'”';$('undo').hidden=false;$('undoBtn').focus({preventScroll:true});
+}
+function renderLib(){
+  const l=lib().sort((a,b)=>b.at-a.at),ul=$('lib');ul.textContent='';$('libEmpty').hidden=l.length>0;
+  l.forEach(x=>{
+    const pct=x.pos>=x.n?100:Math.min(99,Math.floor(x.pos/x.n*100)),li=document.createElement('li');
+    li.innerHTML='<button class="open"><b></b><small></small><span class="bar"><i></i></span></button><button class="del"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>';
+    const [o,d]=li.children;o.dataset.id=d.dataset.id=x.id;o.setAttribute('aria-current',x.id===openId);
+    o.querySelector('b').textContent=x.title;d.setAttribute('aria-label','Delete '+x.title);
+    o.querySelector('small').textContent=(pct===100?'Finished':x.pos?pct+'% read':'Not started')+' · '+x.n.toLocaleString()+' words';
+    o.querySelector('.bar i').style.width=pct+'%';ul.append(li);
+  });
 }
 
 $('presets').innerHTML=[250,350,500,700].map(v=>`<button class="chip" data-v="${v}">${v}</button>`).join('');
@@ -363,10 +444,18 @@ $('restart').onclick=()=>jump(0);
 $('back').onclick=prevSentence;$('fwd').onclick=nextSentence;
 $('prog').addEventListener('input',e=>jump(+e.target.value));
 $('ctx').addEventListener('click',e=>{const s=e.target.closest('span[data-i]');if(s)jump(+s.dataset.i)});
-$('load').onclick=()=>{const t=$('txt').value;store.set('text',t);$('sampleNote').hidden=true;loadText(t,false);$('stage').scrollIntoView({behavior:'smooth',block:'center'})};
-$('clear').onclick=()=>{$('txt').value='';store.set('text','');$('txt').focus()};
+const clearBox=()=>{$('txt').value='';store.del('draft')};
+$('load').onclick=()=>{if(read($('txt').value))clearBox()};
+$('clear').onclick=()=>{clearBox();addMsg('');$('txt').focus()};
 $('txt').addEventListener('input',()=>store.set('draft',$('txt').value));
-$('file').onchange=e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{$('txt').value=r.result;store.set('text',r.result);$('sampleNote').hidden=true;loadText(r.result,false)};r.readAsText(f);e.target.value=''};
+$('file').onchange=e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>read(r.result,f.name.replace(/\.[^.]+$/,''));r.readAsText(f);e.target.value=''};
+$('lib').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.className==='del')removeText(b.dataset.id);else{openText(b.dataset.id);toStage()}});
+$('undoBtn').onclick=()=>{
+  if(!undone)return;
+  if(!putText(undone.item,undone.text)){$('undoMsg').textContent='Couldn’t restore it: storage is full';return}
+  if(undone.was)openText(undone.item.id);else renderLib();
+  undone=null;$('undo').hidden=true;
+};
 document.addEventListener('keydown',e=>{
   if(/^(TEXTAREA|INPUT|SELECT)$/.test(e.target.tagName)&&e.target.type!=='range')return;
   if(e.key===' '){e.preventDefault();toggle()}
@@ -378,11 +467,17 @@ document.addEventListener('keydown',e=>{
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&playing)stop()});
 new ResizeObserver(()=>{if(!playing)render()}).observe($('stage'));
 
-const saved=store.get('text','');
-$('txt').value=store.get('draft',saved)||saved||SAMPLE;
-if(saved)$('sampleNote').hidden=true;
+// Move the single text kept by earlier versions into the library.
+const old=store.get('text','');
+if(old&&parse(old).length){
+  const pos=store.get('pos',0);
+  if(store.get('draft','')===old)store.del('draft');
+  store.del('text'); // first, so there is room for the copy
+  if(addText(old,'',pos))store.del('pos');else store.set('text',old);
+}
+$('txt').value=store.get('draft','');
 setWpm(wpm);setRate(rate);setAloud(aloud);setChunk(chunk);
-loadText(saved||SAMPLE,!!saved);
+const last=newest();openText(last&&last.id);
 }
 </script>
 </body>
