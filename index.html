@@ -8,6 +8,10 @@
 <meta name="apple-mobile-web-app-title" content="Flash Reader">
 <meta name="theme-color" content="#111111">
 <title>Flash Reader</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="alternate icon" href="favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
@@ -85,17 +89,20 @@ input[type=range]::-moz-range-thumb{width:20px;height:20px;border-radius:50%;bac
 </div>
 
 <style>
-.transport{display:flex;justify-content:center;align-items:center;gap:clamp(10px,4vw,26px);margin:8px 0 22px}
+.transport{display:flex;justify-content:center;align-items:center;gap:clamp(6px,2.4vw,26px);margin:8px 0 22px}
 .ib{width:52px;height:52px;border-radius:50%;border:1px solid var(--line);background:var(--soft);display:grid;place-items:center}
 .ib svg{width:22px;height:22px;fill:currentColor}
 .play{width:76px;height:76px;border:0;background:var(--red);color:#fff;box-shadow:0 10px 24px -10px var(--red)}
 .play svg{width:30px;height:30px}
+#aloud[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+@media (max-width:350px){.ib:not(.play){width:46px;height:46px}}
 </style>
 <div class="transport">
   <button class="ib" id="restart" aria-label="Back to start"><svg viewBox="0 0 24 24"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg></button>
   <button class="ib" id="back" aria-label="Previous sentence"><svg viewBox="0 0 24 24"><path d="M11 6v12l-8.5-6zM21 6v12l-8.5-6z"/></svg></button>
   <button class="ib play" id="play" aria-label="Play"><svg viewBox="0 0 24 24" id="pico"><path d="M7 4.5v15L20 12z"/></svg></button>
   <button class="ib" id="fwd" aria-label="Next sentence"><svg viewBox="0 0 24 24"><path d="M13 6v12l8.5-6zM3 6v12l8.5-6z"/></svg></button>
+  <button class="ib" id="aloud" aria-label="Read aloud" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 4.5v-15L7 9z"/><path d="M15 8.5a5 5 0 0 1 0 7M17.5 5.5a9 9 0 0 1 0 13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
 </div>
 
 <style>
@@ -123,7 +130,7 @@ input[type=range]::-moz-range-thumb{width:20px;height:20px;border-radius:50%;bac
 .sw input:focus-visible+span{outline:3px solid var(--red);outline-offset:2px}
 .row input[type=range]{width:min(220px,100%)}
 </style>
-<section class="card fade">
+<section class="card fade" id="speedCard">
   <h2>Speed</h2>
   <div class="speed">
     <button class="step" id="minus" aria-label="Slower">−</button>
@@ -132,6 +139,21 @@ input[type=range]::-moz-range-thumb{width:20px;height:20px;border-radius:50%;bac
   </div>
   <input type="range" id="wpm" min="100" max="1000" step="25" value="300" aria-label="Words per minute">
   <div class="chips" id="presets"></div>
+</section>
+
+<style>
+.row select{height:44px;width:min(260px,100%);padding:0 12px;border:1px solid var(--line);border-radius:12px;background:var(--soft);font-size:16px}
+</style>
+<section class="card fade" id="voiceCard" hidden>
+  <h2>Voice speed</h2>
+  <div class="speed">
+    <button class="step" id="vminus" aria-label="Slower voice">−</button>
+    <div style="text-align:center"><span class="big" id="ratev">1.0×</span></div>
+    <button class="step" id="vplus" aria-label="Faster voice">+</button>
+  </div>
+  <input type="range" id="rate" min="0.5" max="2" step="0.1" value="1" aria-label="Voice speed">
+  <div class="row"><label for="voice">Voice</label><select id="voice"></select></div>
+  <p class="note">No sound on iPhone? Check that silent mode is off. Reading stops if you lock the screen or switch apps.</p>
 </section>
 
 <section class="card fade">
@@ -176,6 +198,10 @@ Paste your own text below and press Read this.`;
 
 let words=[],i=0,playing=false,timer=null,ramp=0;
 let wpm=store.get('wpm',300),chunk=store.get('chunk',1),pp=store.get('pp',true),size=store.get('size',44);
+// Read aloud: the browser's speech engine sets the pace and the stage follows it.
+const synth=window.SpeechSynthesisUtterance&&window.speechSynthesis;
+let aloud=!!synth&&store.get('aloud',false),rate=store.get('rate',1),voiceId=store.get('voice',''),utt=null,vpace=180*rate;
+const pace=()=>aloud?vpace:wpm,speedLabel=()=>aloud?rate.toFixed(1)+'×':wpm;
 
 function parse(t){const out=[];t.replace(/\r/g,'').split(/\n\s*\n/).forEach(p=>{const ws=p.trim().split(/\s+/).filter(Boolean);ws.forEach((w,k)=>out.push({w,para:k===ws.length-1}))});return out}
 function pivot(s){const core=s.replace(/[^\p{L}\p{N}]/gu,'').length;const n=core<=1?0:core<=5?1:core<=9?2:core<=13?3:4;let lead=s.search(/[\p{L}\p{N}]/u);if(lead<0)lead=0;return Math.min(lead+n,s.length-1)}
@@ -206,22 +232,87 @@ function step(){
   render();
   timer=setTimeout(()=>{i+=chunk;step()},delay());
 }
+
+function voices(){return synth?synth.getVoices():[]}
+function say(){
+  clearTimeout(timer);
+  if(i>=words.length){step();return}
+  // One sentence per utterance: long ones get cut off, and it keeps the word position accurate.
+  const from=i,at=[];let b=i+1,text='';
+  while(b<words.length&&b-from<60&&!ends(words[b-1].w)&&!words[b-1].para)b++;
+  for(let k=from;k<b;k++){at.push(text.length);text+=words[k].w+' '}
+  const u=utt=new SpeechSynthesisUtterance(text.trim()),v=voices().find(x=>x.voiceURI===voiceId);
+  if(v){u.voice=v;u.lang=v.lang}else u.lang=(navigator.languages||[]).find(l=>/^en\b/i.test(l))||'en-US';
+  u.rate=rate;
+  let t0=0,heard=false;
+  const show=k=>{if(k>=i+chunk){i=k;render()}};
+  // Some voices never report word positions; estimate from the measured pace until one does.
+  const guess=()=>{if(u!==utt||heard)return;show(Math.min(b-1,from+Math.floor((performance.now()-t0)*vpace/60000)));timer=setTimeout(guess,100)};
+  u.onstart=()=>{if(u!==utt)return;t0=performance.now();clearTimeout(timer);if(!heard)timer=setTimeout(guess,600)};
+  u.onboundary=e=>{
+    if(u!==utt||e.name==='sentence')return;
+    if(!heard){heard=true;clearTimeout(timer)}
+    let k=at.length-1;while(k>0&&at[k]>e.charIndex)k--;show(from+k);
+  };
+  u.onend=()=>{
+    if(u!==utt)return;
+    const ms=performance.now()-t0;if(t0&&b-from>5&&ms>500)vpace=vpace*.5+(b-from)*30000/ms;
+    i=b;say();
+  };
+  u.onerror=()=>{if(u===utt)noVoice()};
+  timer=setTimeout(()=>{if(u===utt)noVoice()},5000);
+  render();synth.resume();synth.speak(u);
+}
+let cutAt=-1e9;
+function hush(){utt=null;if(synth&&(synth.speaking||synth.pending)){synth.cancel();cutAt=performance.now()}}
+// Speech engines drop a speak() that directly follows cancel(), so leave a gap.
+function resay(){hush();clearTimeout(timer);timer=setTimeout(say,150)}
+function noVoice(){stop();$('hint').textContent='The voice didn’t start — tap to try again'}
+function go(){clearTimeout(timer);if(!aloud){hush();step()}else if(synth.speaking||synth.pending||performance.now()-cutAt<150){render();resay()}else say()}
+function setAloud(on){
+  aloud=on;store.set('aloud',on);$('aloud').setAttribute('aria-pressed',on);
+  $('speedCard').hidden=on;$('voiceCard').hidden=!on;if(on)fillVoices();
+  if(playing)go();updateUI();
+}
+function setRate(v){
+  const r=Math.max(.5,Math.min(2,Math.round(v*10)/10));if(r!==rate)vpace*=r/rate;
+  const changed=r!==rate;rate=r;$('rate').value=r;$('ratev').textContent=r.toFixed(1)+'×';store.set('rate',r);
+  if(changed&&playing&&aloud)resay();updateUI();
+}
+const NOVELTY=/^(Albert|Bad News|Bahh|Bells|Boing|Bubbles|Cellos|Good News|Jester|Organ|Superstar|Trinoids|Whisper|Wobble|Zarvox)\b/;
+function fillVoices(){
+  const mine=(navigator.language||'en').slice(0,2),names=new Intl.DisplayNames([navigator.language||'en'],{type:'language'}),groups={};
+  const label=l=>{try{return names.of(l.replace('_','-'))}catch(e){return l}};
+  voices().filter(v=>!NOVELTY.test(v.name)).forEach(v=>(groups[v.lang]=groups[v.lang]||[]).push(v));
+  const sel=$('voice');sel.textContent='';sel.append(new Option('Automatic',''));
+  Object.keys(groups).sort((a,b)=>b.startsWith(mine)-a.startsWith(mine)||label(a).localeCompare(label(b))).forEach(l=>{
+    const g=document.createElement('optgroup');g.label=label(l);
+    groups[l].forEach(v=>g.append(new Option(v.name,v.voiceURI)));sel.append(g);
+  });
+  sel.value=voiceId;if(sel.selectedIndex<0)sel.value='';
+}
+// Keep the screen on while reading; there is no touch input to stop it from dimming.
+let lock=null;
+async function awake(on){
+  if(!on){if(lock)lock.release().catch(()=>{});lock=null;return}
+  try{const l=await navigator.wakeLock.request('screen');if(playing&&!lock)lock=l;else l.release()}catch(e){}
+}
 function play(){
   if(!words.length)return;
   if(i>=words.length)i=0;
   playing=true;ramp=5;document.body.classList.add('playing');
   $('hint').style.display='none';
   $('pico').innerHTML='<path d="M6 4h4.5v16H6zM13.5 4H18v16h-4.5z"/>';$('play').setAttribute('aria-label','Pause');
-  step();
+  go();awake(true);
 }
 function stop(){
-  playing=false;clearTimeout(timer);document.body.classList.remove('playing');
+  playing=false;clearTimeout(timer);hush();awake(false);document.body.classList.remove('playing');
   $('pico').innerHTML='<path d="M7 4.5v15L20 12z"/>';$('play').setAttribute('aria-label','Play');
   if(i<words.length){$('hint').textContent='Paused — tap to continue';$('hint').style.display=''}
   store.set('pos',i);renderCtx();updateUI();
 }
 const toggle=()=>playing?stop():play();
-function jump(n){i=Math.max(0,Math.min(n,Math.max(0,words.length-1)));if(playing){clearTimeout(timer);step()}else{render();renderCtx();store.set('pos',i)}}
+function jump(n){i=Math.max(0,Math.min(n,Math.max(0,words.length-1)));if(playing)go();else{render();renderCtx();store.set('pos',i)}}
 
 function sentStart(k){while(k>0&&!ends(words[k-1].w)&&!words[k-1].para)k--;return k}
 function prevSentence(){let s=sentStart(Math.min(i,words.length-1));if(i-s<2&&s>0)s=sentStart(s-1);jump(s)}
@@ -239,9 +330,9 @@ function updateUI(){
   const n=words.length,at=Math.min(i,n);
   $('prog').max=Math.max(0,n-1);$('prog').value=Math.min(at,Math.max(0,n-1));
   $('pos').textContent=at.toLocaleString()+' / '+n.toLocaleString();
-  $('left').textContent=fmt((n-at)/wpm*60000)+' left';
-  $('meta').textContent=n.toLocaleString()+' words · '+fmt(n/wpm*60000)+' at '+wpm;
-  $('badge').textContent=wpm+' wpm';
+  $('left').textContent=fmt((n-at)/pace()*60000)+' left';
+  $('meta').textContent=n.toLocaleString()+' words · '+fmt(n/pace()*60000)+' at '+speedLabel();
+  $('badge').textContent=speedLabel()+(aloud?' voice':' wpm');
 }
 function setWpm(v){wpm=Math.max(100,Math.min(1000,Math.round(v/25)*25));$('wpm').value=wpm;$('wpmv').textContent=wpm;store.set('wpm',wpm);
   document.querySelectorAll('#presets .chip').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.v===wpm));updateUI()}
@@ -258,6 +349,11 @@ $('presets').addEventListener('click',e=>{const b=e.target.closest('.chip');if(b
 $('chunk').addEventListener('click',e=>{const b=e.target.closest('button');if(b)setChunk(+b.dataset.v)});
 $('wpm').addEventListener('input',e=>setWpm(+e.target.value));
 $('minus').onclick=()=>setWpm(wpm-25);$('plus').onclick=()=>setWpm(wpm+25);
+$('aloud').onclick=()=>setAloud(!aloud);
+$('rate').addEventListener('input',e=>setRate(+e.target.value));
+$('vminus').onclick=()=>setRate(rate-.1);$('vplus').onclick=()=>setRate(rate+.1);
+$('voice').onchange=e=>{voiceId=e.target.value;store.set('voice',voiceId);if(playing&&aloud)resay()};
+if(synth)synth.onvoiceschanged=fillVoices;else $('aloud').hidden=true;
 $('pp').checked=pp;$('pp').onchange=e=>{pp=e.target.checked;store.set('pp',pp)};
 $('size').value=size;$('size').addEventListener('input',e=>{size=+e.target.value;store.set('size',size);render()});
 $('stage').onclick=toggle;
@@ -276,8 +372,8 @@ document.addEventListener('keydown',e=>{
   if(e.key===' '){e.preventDefault();toggle()}
   else if(e.key==='ArrowLeft'){e.preventDefault();prevSentence()}
   else if(e.key==='ArrowRight'){e.preventDefault();nextSentence()}
-  else if(e.key==='ArrowUp'){e.preventDefault();setWpm(wpm+25)}
-  else if(e.key==='ArrowDown'){e.preventDefault();setWpm(wpm-25)}
+  else if(e.key==='ArrowUp'){e.preventDefault();aloud?setRate(rate+.1):setWpm(wpm+25)}
+  else if(e.key==='ArrowDown'){e.preventDefault();aloud?setRate(rate-.1):setWpm(wpm-25)}
 });
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&playing)stop()});
 new ResizeObserver(()=>{if(!playing)render()}).observe($('stage'));
@@ -285,7 +381,7 @@ new ResizeObserver(()=>{if(!playing)render()}).observe($('stage'));
 const saved=store.get('text','');
 $('txt').value=store.get('draft',saved)||saved||SAMPLE;
 if(saved)$('sampleNote').hidden=true;
-setWpm(wpm);setChunk(chunk);
+setWpm(wpm);setRate(rate);setAloud(aloud);setChunk(chunk);
 loadText(saved||SAMPLE,!!saved);
 }
 </script>
